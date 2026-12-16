@@ -1,7 +1,9 @@
 package vbasedata
 
 import (
+	"errors"
 	"image/color"
+	"time"
 
 	"github.com/aveyuan/base64Captcha"
 )
@@ -19,11 +21,18 @@ type Captcha struct {
 }
 
 func NewCaptcha(c *CaptchaConfig, stor base64Captcha.Store) *Captcha {
-	if c.Width == 0 {
+	if c == nil {
+		c = &CaptchaConfig{}
+	}
+	if stor == nil {
+		stor = NewLruCache(1000, 5*time.Minute)
+	}
+
+	if c.Width <= 0 {
 		c.Width = 320
 	}
 
-	if c.Height == 0 {
+	if c.Height <= 0 {
 		c.Height = 120
 	}
 
@@ -51,11 +60,17 @@ func NewCaptcha(c *CaptchaConfig, stor base64Captcha.Store) *Captcha {
 // Generate creates a captcha image and stores its answer. The answer is never
 // returned to callers, preventing accidental disclosure in an API response.
 func (c *Captcha) Generate() (id, image string, err error) {
+	if c == nil || c.captcha == nil {
+		return "", "", errors.New("captcha is not initialized")
+	}
 	id, image, _, err = c.captcha.Generate()
 	return id, image, err
 }
 
 // Verify validates and consumes a captcha answer.
 func (c *Captcha) Verify(id, value string) bool {
+	if c == nil || c.stor == nil {
+		return false
+	}
 	return c.stor.Verify(id, value, true)
 }

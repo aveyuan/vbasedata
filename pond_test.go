@@ -48,3 +48,24 @@ func TestPond_SubmitRunsTasks(t *testing.T) {
 		t.Errorf("executed %d tasks, want %d", got, n)
 	}
 }
+
+func TestNewPond_NilAndNegativeConfig(t *testing.T) {
+	p1 := NewPond(nil, nil)
+	var ran atomic.Bool
+	p1.Submit(func() { ran.Store(true) })
+	p1.Submit(nil)
+	p1.Stop()
+	if !ran.Load() {
+		t.Error("expected task submitted to NewPond(nil, nil) to run")
+	}
+
+	p2 := NewPond(&PondConfig{MaxWorkers: -1, MinWorkers: -2, MaxCapacity: -5, StopAndWait: -1}, discardLogger())
+	p2.Stop()
+
+	var nilPond *Pond
+	nilPond.Submit(func() {})
+	nilPond.Stop()
+	if nilPond.GetPond() != nil {
+		t.Error("expected nil from nilPond.GetPond()")
+	}
+}

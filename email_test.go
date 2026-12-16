@@ -53,3 +53,64 @@ func TestEmail_SendMsg(t *testing.T) {
 		t.Fatalf("SendMsg: %v", err)
 	}
 }
+
+func TestEmail_Validation(t *testing.T) {
+	var nilEmail *Email
+	if err := nilEmail.SendMsg(&Msg{}); err == nil {
+		t.Error("expected error for nil Email receiver")
+	}
+
+	eNilCfg := NewEmail(nil, discardLogger())
+	if err := eNilCfg.SendMsg(&Msg{}); err == nil {
+		t.Error("expected error for nil EmailConfig")
+	}
+
+	e := NewEmail(&EmailConfig{Host: "smtp.example.com", Form: "a@example.com"}, discardLogger())
+	if err := e.SendMsg(nil); err == nil {
+		t.Error("expected error for nil Msg")
+	}
+
+	eEmptyHost := NewEmail(&EmailConfig{Host: "  ", Form: "a@example.com"}, discardLogger())
+	if err := eEmptyHost.SendMsg(&Msg{To: "b@example.com"}); err == nil {
+		t.Error("expected error for empty SMTP host")
+	}
+
+	eBadPort := NewEmail(&EmailConfig{Host: "smtp.example.com", Port: "invalid", Form: "a@example.com"}, discardLogger())
+	if err := eBadPort.SendMsg(&Msg{To: "b@example.com", Title: "t", Body: "b"}); err == nil {
+		t.Error("expected error for invalid SMTP port")
+	}
+
+	eNoRecipient := NewEmail(&EmailConfig{Host: "smtp.example.com", From: "a@example.com"}, discardLogger())
+	if err := eNoRecipient.SendMsg(&Msg{Title: "t", Body: "b"}); err == nil {
+		t.Error("expected error when no recipient is provided")
+	}
+}
+
+func TestEmailConfig_FromFallbackAndTimeout(t *testing.T) {
+	cfg := &EmailConfig{Form: "legacy@example.com"}
+	if got := cfg.fromAddress(); got != "legacy@example.com" {
+		t.Errorf("fromAddress fallback = %q, want legacy@example.com", got)
+	}
+	cfg.From = "modern@example.com"
+	if got := cfg.fromAddress(); got != "modern@example.com" {
+		t.Errorf("fromAddress prefers From = %q, want modern@example.com", got)
+	}
+	if got := cfg.sendTimeout(); got != defaultEmailTimeout {
+		t.Errorf("default sendTimeout = %v, want %v", got, defaultEmailTimeout)
+	}
+	cfg.Timeout = 25
+	if got := cfg.sendTimeout().Seconds(); got != 25 {
+		t.Errorf("custom sendTimeout = %vs, want 25s", got)
+	}
+}
+
+func TestMsg_Recipients(t *testing.T) {
+	m := &Msg{
+		To:     "a@example.com",
+		ToList: []string{" b@example.com ", "", "c@example.com"},
+	}
+	got := m.recipients()
+	if len(got) != 3 || got[0] != "a@example.com" || got[1] != "b@example.com" || got[2] != "c@example.com" {
+		t.Errorf("recipients = %v, want [a@example.com b@example.com c@example.com]", got)
+	}
+}

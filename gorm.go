@@ -1,6 +1,7 @@
 package vbasedata
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -65,11 +66,26 @@ func isMySQLUnknownDatabaseErr(err error) bool {
 }
 
 func isPGDatabaseDoesNotExistErr(err error) bool {
+	if err == nil {
+		return false
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		return pgErr.Code == "3D000"
 	}
-	return strings.Contains(strings.ToLower(err.Error()), "does not exist")
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database") && strings.Contains(msg, "does not exist")
+}
+
+func isPGDatabaseAlreadyExistsErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "42P04" || pgErr.Code == "23505"
+	}
+	return false
 }
 
 func quoteMySQLIdent(s string) string {
@@ -89,6 +105,7 @@ func buildMySQLDSN(c *GormConfig, dbName string) string {
 		DBName:               dbName,
 		ParseTime:            true,
 		Loc:                  time.Local,
+		Timeout:              5 * time.Second,
 		AllowNativePasswords: true,
 		Params: map[string]string{
 			"allowNativePasswords": "1",
@@ -125,15 +142,39 @@ func ensureMySQLDatabase(c *GormConfig, glog *gorm.Config) error {
 	return adminDB.Exec(createSQL).Error
 }
 
+func quotePGDSNValue(v string) string {
+	if v == "" {
+		return "''"
+	}
+	needsQuote := false
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c <= ' ' || c == '\'' || c == '\\' || c == '=' {
+			needsQuote = true
+			break
+		}
+	}
+	if !needsQuote {
+		return v
+	}
+	replacer := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	return "'" + replacer.Replace(v) + "'"
+}
+
 func buildPGDsn(host, port, username, password, dbname, sslmode, tz string) string {
 	base := fmt.Sprintf(
 		"host=%s user=%s password=%s dbname=%s port=%s sslmode=%s",
-		host, username, password, dbname, port, sslmode,
+		quotePGDSNValue(host),
+		quotePGDSNValue(username),
+		quotePGDSNValue(password),
+		quotePGDSNValue(dbname),
+		quotePGDSNValue(port),
+		quotePGDSNValue(sslmode),
 	)
 	if tz == "" || strings.EqualFold(tz, "local") {
 		return base
 	}
-	return base + fmt.Sprintf(" TimeZone=%s", tz)
+	return base + fmt.Sprintf(" TimeZone=%s", quotePGDSNValue(tz))
 }
 
 func normalizePostgresOptions(c *GormConfig) (host, port, sslmode, tz string) {
@@ -186,21 +227,25 @@ func ensurePGDatabase(c *GormConfig, glog *gorm.Config, host, port, sslmode, tz 
 	}
 
 	createSQL := fmt.Sprintf("CREATE DATABASE %s", quotePGIdent(c.DBName))
-	return adminDB.Exec(createSQL).Error
+	if err := adminDB.Exec(createSQL).Error; err != nil && !isPGDatabaseAlreadyExistsErr(err) {
+		return err
+	}
+	return nil
 }
 
 type GormConfig struct {
-	Type      string     `yaml:"type" json:"type"`         //类型 mysql/sqlite
-	DBPath    string     `yaml:"db_path" json:"db_path"`   //数据库路径
-	Name      string     `yaml:"name" json:"name"`         //别名，用来区分多个gorm客户端
-	Username  string     `yaml:"username" json:"username"` // 数据库用户名
-	Password  string     `yaml:"password" json:"password"` // 数据库密码
-	Address   string     `yaml:"address" json:"address"`   // 数据库地址
-	DBName    string     `yaml:"dbname" json:"dbname"`     // 数据库名称
-	SSLMode   string     `yaml:"sslmode" json:"sslmode"`
-	TimeZone  string     `yaml:"timezone" json:"timezone"`
-	Logconfig *Logconfig `yaml:"logconfig" json:"logconfig"` // 日志配置
-	Conns     *Conns     `yaml:"conns" json:"conns"`         // 连接池配置
+	Type        string     `yaml:"type" json:"type"`                 // 类型 mysql/pg/postgres/sqlite
+	DBPath      string     `yaml:"db_path" json:"db_path"`           // 数据库路径
+	Name        string     `yaml:"name" json:"name"`                 // 别名，用来区分多个gorm客户端
+	Username    string     `yaml:"username" json:"username"`         // 数据库用户名
+	Password    string     `yaml:"password" json:"password"`         // 数据库密码
+	Address     string     `yaml:"address" json:"address"`           // 数据库地址
+	DBName      string     `yaml:"dbname" json:"dbname"`             // 数据库名称
+	SSLMode     string     `yaml:"sslmode" json:"sslmode"`           // Postgres sslmode
+	TimeZone    string     `yaml:"timezone" json:"timezone"`         // Postgres timezone
+	TablePrefix string     `yaml:"table_prefix" json:"table_prefix"` // 表前缀
+	Logconfig   *Logconfig `yaml:"logconfig" json:"logconfig"`       // 日志配置
+	Conns       *Conns     `yaml:"conns" json:"conns"`               // 连接池配置
 }
 
 // Logconfig 日志配置
@@ -217,6 +262,7 @@ type Conns struct {
 	Maxidle     int `yaml:"maxidle" json:"maxidle"`         // 最大空闲连接数
 	Maxopen     int `yaml:"maxopen" json:"maxopen"`         // 最大连接数
 	Maxlifetime int `yaml:"maxlifetime" json:"maxlifetime"` // 连接最大存活时间 单位：秒
+	Maxidletime int `yaml:"maxidletime" json:"maxidletime"` // 空闲连接最大存活时间 单位：秒
 }
 
 func defaultLogConfig(conf *Logconfig) Logconfig {
@@ -242,6 +288,7 @@ func defaultConns(conf *Conns) Conns {
 		Maxidle:     5,
 		Maxopen:     10,
 		Maxlifetime: 1800,
+		Maxidletime: 600,
 	}
 	if conf == nil {
 		return defaults
@@ -254,6 +301,9 @@ func defaultConns(conf *Conns) Conns {
 	}
 	if conf.Maxlifetime > 0 {
 		defaults.Maxlifetime = conf.Maxlifetime
+	}
+	if conf.Maxidletime > 0 {
+		defaults.Maxidletime = conf.Maxidletime
 	}
 	return defaults
 }
@@ -309,10 +359,38 @@ func newGormConfig(c *GormConfig, log *slog.Logger) *gorm.Config {
 			LogLevel:                  parseLogLevel(c.Logconfig.Level),
 		}),
 		NamingStrategy: schema.NamingStrategy{
+			TablePrefix:   c.TablePrefix,
 			SingularTable: true,
 		},
 	}
 	return glog
+}
+
+func isSQLiteMemoryDSN(dbPath string) bool {
+	lower := strings.ToLower(strings.TrimSpace(dbPath))
+	return lower == ":memory:" || strings.HasPrefix(lower, "file::memory:") || strings.Contains(lower, "mode=memory")
+}
+
+func buildSQLiteDSN(dbPath string) string {
+	if isSQLiteMemoryDSN(dbPath) {
+		return dbPath
+	}
+	lower := strings.ToLower(dbPath)
+	var params []string
+	if !strings.Contains(lower, "busy_timeout") {
+		params = append(params, "_pragma=busy_timeout(5000)")
+	}
+	if !strings.Contains(lower, "journal_mode") {
+		params = append(params, "_pragma=journal_mode(WAL)")
+	}
+	if len(params) == 0 {
+		return dbPath
+	}
+	sep := "?"
+	if strings.Contains(dbPath, "?") {
+		sep = "&"
+	}
+	return dbPath + sep + strings.Join(params, "&")
 }
 
 func openGormDB(c *GormConfig, glog *gorm.Config) (*gorm.DB, error) {
@@ -348,7 +426,7 @@ func openGormDB(c *GormConfig, glog *gorm.Config) (*gorm.DB, error) {
 		}
 		return db, nil
 	case "", "sqlite":
-		return gorm.Open(sqlite.Open(c.DBPath), glog)
+		return gorm.Open(sqlite.Open(buildSQLiteDSN(c.DBPath)), glog)
 	default:
 		return nil, fmt.Errorf("不支持的数据库类型: %s", c.Type)
 	}
@@ -373,6 +451,9 @@ func applyConnPool(sqlDB interface {
 	sqlDB.SetMaxIdleConns(conns.Maxidle)
 	sqlDB.SetMaxOpenConns(conns.Maxopen)
 	sqlDB.SetConnMaxLifetime(time.Second * time.Duration(conns.Maxlifetime))
+	if idleSetter, ok := sqlDB.(interface{ SetConnMaxIdleTime(time.Duration) }); ok && conns.Maxidletime > 0 {
+		idleSetter.SetConnMaxIdleTime(time.Second * time.Duration(conns.Maxidletime))
+	}
 }
 
 // NewGorm 初始化一个 gorm 客户端。
@@ -399,18 +480,26 @@ func NewGorm(c *GormConfig, log *slog.Logger) (*gorm.DB, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := sqlDB.Ping(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()
 		log.Error("数据库 Ping 失败", "database", cfg.DBName, "error", err)
 		return nil, nil, err
 	}
 	logDBConnected(log, &cfg)
 
-	applyConnPool(sqlDB, cfg.Conns)
+	conns := *cfg.Conns
+	if (cfg.Type == "" || cfg.Type == "sqlite") && isSQLiteMemoryDSN(cfg.DBPath) {
+		// 内存 SQLite 必须限制单连接，否则连接池中的不同连接会看到各自独立的内存库。
+		conns.Maxidle = 1
+		conns.Maxopen = 1
+	}
+	applyConnPool(sqlDB, &conns)
 	theF := func() {
 		log.Info(fmt.Sprintf("DB 连接池关闭-%v", cfg.DBName))
 		if err := sqlDB.Close(); err != nil {
-			log.Error(fmt.Sprintf("DB 连接池关闭失败-%v", cfg.DBName))
+			log.Error("DB 连接池关闭失败", "database", cfg.DBName, "error", err)
 		}
 	}
 	return db, theF, nil

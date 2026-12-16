@@ -21,16 +21,23 @@ type Pond struct {
 }
 
 func NewPond(c *PondConfig, log *slog.Logger) *Pond {
+	if c == nil {
+		c = &PondConfig{}
+	}
 	if log == nil {
 		log = slog.Default()
 	}
 
-	if c.MinWorkers == 0 {
+	if c.MinWorkers <= 0 {
 		c.MinWorkers = 2
 	}
 
-	if c.MaxWorkers == 0 {
+	if c.MaxWorkers <= 0 {
 		c.MaxWorkers = 10
+	}
+
+	if c.MaxCapacity < 0 {
+		c.MaxCapacity = 0
 	}
 
 	// MinWorkers 不能超过 MaxWorkers，否则 pond.New 会 panic。
@@ -38,7 +45,7 @@ func NewPond(c *PondConfig, log *slog.Logger) *Pond {
 		c.MinWorkers = c.MaxWorkers
 	}
 
-	if c.StopAndWait == 0 {
+	if c.StopAndWait <= 0 {
 		c.StopAndWait = 5
 	}
 
@@ -52,13 +59,22 @@ func NewPond(c *PondConfig, log *slog.Logger) *Pond {
 }
 
 func (t *Pond) Submit(f func()) {
+	if t == nil || t.pond == nil || f == nil {
+		return
+	}
 	t.pond.Submit(f)
 }
 
 func (t *Pond) GetPond() *pond.WorkerPool {
+	if t == nil {
+		return nil
+	}
 	return t.pond
 }
 
 func (t *Pond) Stop() {
+	if t == nil || t.pond == nil {
+		return
+	}
 	t.pond.StopAndWaitFor(time.Duration(t.stopAndWait) * time.Second)
 }

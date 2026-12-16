@@ -69,3 +69,29 @@ func TestNewCache_FallsBackToLRU(t *testing.T) {
 		t.Fatalf("NewCache(nil) returned %T, want *LruCache", cache)
 	}
 }
+
+func TestRedisCache_OptionsAndNilSafety(t *testing.T) {
+	c := NewRedisCache(nil, time.Minute,
+		WithRedisCachePrefix("app:captcha:"),
+		WithRedisCacheTimeout(2*time.Second),
+		WithRedisCacheLogger(discardLogger()),
+	)
+	if got := c.fullKey("abc"); got != "app:captcha:abc" {
+		t.Errorf("fullKey = %q, want app:captcha:abc", got)
+	}
+	if c.timeout != 2*time.Second {
+		t.Errorf("timeout = %v, want 2s", c.timeout)
+	}
+	if err := c.Set("k", "v"); err == nil {
+		t.Error("Set on nil client should return error")
+	}
+	if err := c.Incr("k"); err == nil {
+		t.Error("Incr on nil client should return error")
+	}
+	if got := c.Get("k", true); got != "" {
+		t.Errorf("Get on nil client = %q, want empty", got)
+	}
+	if c.Verify("k", "v", true) {
+		t.Error("Verify on nil client should return false")
+	}
+}

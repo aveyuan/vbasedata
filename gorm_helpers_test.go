@@ -69,6 +69,22 @@ func TestBuildPGDsn(t *testing.T) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	})
+
+	t.Run("special characters are quoted and escaped", func(t *testing.T) {
+		got := buildPGDsn("h", "5432", "u ser", `p'w\d sslmode=disable`, "my db", "disable", "")
+		want := `host=h user='u ser' password='p\'w\\d sslmode=disable' dbname='my db' port=5432 sslmode=disable`
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("empty password is quoted", func(t *testing.T) {
+		got := buildPGDsn("h", "5432", "u", "", "d", "disable", "")
+		want := "host=h user=u password='' dbname=d port=5432 sslmode=disable"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
 }
 
 func TestBuildMySQLDSNAllowsNativePasswords(t *testing.T) {
@@ -128,6 +144,78 @@ func TestIsPGDatabaseDoesNotExistErr(t *testing.T) {
 	if isPGDatabaseDoesNotExistErr(errors.New("connection refused")) {
 		t.Error("expected false for unrelated error")
 	}
+	if isPGDatabaseDoesNotExistErr(errors.New(`role "x" does not exist`)) {
+		t.Error("expected false for role does not exist")
+	}
+	if isPGDatabaseDoesNotExistErr(nil) {
+		t.Error("expected false for nil error")
+	}
+}
+
+func TestIsPGDatabaseAlreadyExistsErr(t *testing.T) {
+	if !isPGDatabaseAlreadyExistsErr(&pgconn.PgError{Code: "42P04"}) {
+		t.Error("expected true for PG SQLSTATE 42P04")
+	}
+	if !isPGDatabaseAlreadyExistsErr(&pgconn.PgError{Code: "23505"}) {
+		t.Error("expected true for PG SQLSTATE 23505")
+	}
+	if isPGDatabaseAlreadyExistsErr(&pgconn.PgError{Code: "3D000"}) {
+		t.Error("expected false for unrelated PG code")
+	}
+	if isPGDatabaseAlreadyExistsErr(nil) {
+		t.Error("expected false for nil error")
+	}
+}
+
+func TestBuildSQLiteDSN(t *testing.T) {
+	if got := buildSQLiteDSN(":memory:"); got != ":memory:" {
+		t.Errorf("buildSQLiteDSN(:memory:) = %q, want :memory:", got)
+	}
+	got := buildSQLiteDSN("/tmp/test.db")
+	if !strings.Contains(got, "_pragma=busy_timeout(5000)") || !strings.Contains(got, "_pragma=journal_mode(WAL)") {
+		t.Errorf("buildSQLiteDSN file = %q, missing default pragmas", got)
+	}
+	custom := buildSQLiteDSN("/tmp/test.db?_pragma=busy_timeout(1000)&_pragma=journal_mode(DELETE)")
+	if custom != "/tmp/test.db?_pragma=busy_timeout(1000)&_pragma=journal_mode(DELETE)" {
+		t.Errorf("buildSQLiteDSN should preserve explicit pragmas, got %q", custom)
+	}
+}
+
+func TestNewGorm_SQLiteMemorySingleConn(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	db, closeFn, err := NewGorm(&GormConfig{
+		Type:   "sqlite",
+		DBPath: ":memory:",
+	}, log)
+	if err != nil {
+		t.Fatalf("NewGorm sqlite memory: %v", err)
+	}
+	defer closeFn()
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("db.DB(): %v", err)
+	}
+	if stats := sqlDB.Stats(); stats.MaxOpenConnections != 1 {
+		t.Errorf("memory sqlite MaxOpenConnections = %d, want 1", stats.MaxOpenConnections)
+	}
+}
+
+func TestNewGorm_TablePrefix(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	db, closeFn, err := NewGorm(&GormConfig{
+		Type:        "sqlite",
+		DBPath:      ":memory:",
+		TablePrefix: "vb_",
+	}, log)
+	if err != nil {
+		t.Fatalf("NewGorm sqlite prefix: %v", err)
+	}
+	defer closeFn()
+
+	if got := db.NamingStrategy.TableName("user"); got != "vb_user" {
+		t.Errorf("TableName(user) = %q, want vb_user", got)
+	}
 }
 
 func TestSystemTimeZoneName(t *testing.T) {
@@ -162,7 +250,7 @@ func TestNewGorm_Defaults(t *testing.T) {
 	if c.Conns == nil {
 		t.Fatal("expected Conns to be populated")
 	}
-	if c.Conns.Maxidle != 5 || c.Conns.Maxopen != 10 || c.Conns.Maxlifetime != 1800 {
+	if c.Conns.Maxidle != 5 || c.Conns.Maxopen != 10 || c.Conns.Maxlifetime != 1800 || c.Conns.Maxidletime != 600 {
 		t.Errorf("unexpected Conns defaults: %+v", c.Conns)
 	}
 	if c.Logconfig == nil {

@@ -62,3 +62,22 @@ func TestCaptcha_VerifyConsumes(t *testing.T) {
 		t.Error("second Verify should fail (answer already consumed)")
 	}
 }
+
+func TestNewCaptcha_NilSafe(t *testing.T) {
+	captcha := NewCaptcha(nil, nil)
+	id, image, err := captcha.Generate()
+	if err != nil {
+		t.Fatalf("Generate with nil config/store: %v", err)
+	}
+	if id == "" || image == "" {
+		t.Fatalf("expected non-empty id and image")
+	}
+
+	var nilCaptcha *Captcha
+	if _, _, err := nilCaptcha.Generate(); err == nil {
+		t.Error("expected error from nil Captcha.Generate")
+	}
+	if nilCaptcha.Verify("id", "val") {
+		t.Error("expected false from nil Captcha.Verify")
+	}
+}
