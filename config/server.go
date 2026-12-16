@@ -1,4 +1,4 @@
-package vbasedata
+package config
 
 type Http struct {
 	Addr    string `yaml:"addr" json:"addr"`

@@ -1,34 +1,27 @@
-package vbasedata
+package captcha
 
 import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aveyuan/vbasedata/v2/cache"
 )
 
-func TestNewCaptcha_Defaults(t *testing.T) {
-	c := &CaptchaConfig{}
-	NewCaptcha(c, NewLruCache(10, time.Minute))
+func TestNew_DoesNotMutateInputConfig(t *testing.T) {
+	c := &Config{}
+	New(c, cache.NewLru(10, time.Minute))
 
-	if c.Width != 320 {
-		t.Errorf("Width default = %d, want 320", c.Width)
-	}
-	if c.Height != 120 {
-		t.Errorf("Height default = %d, want 120", c.Height)
-	}
-	if len(c.Fonts) == 0 || c.Fonts[0] != "actionj.ttf" {
-		t.Errorf("Fonts default = %v, want [actionj.ttf]", c.Fonts)
-	}
-	if c.BgColor == nil || c.BgColor.A != 255 {
-		t.Errorf("BgColor = %+v, want opaque (A=255)", c.BgColor)
+	if c.Width != 0 || c.Height != 0 || len(c.Fonts) != 0 || c.BgColor != nil {
+		t.Errorf("New mutated caller config: %+v", c)
 	}
 }
 
 func TestCaptcha_GenerateAndVerify(t *testing.T) {
-	store := NewLruCache(10, time.Minute)
-	captcha := NewCaptcha(&CaptchaConfig{}, store)
+	store := cache.NewLru(10, time.Minute)
+	c := New(&Config{}, store)
 
-	id, image, err := captcha.Generate()
+	id, image, err := c.Generate()
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -38,16 +31,16 @@ func TestCaptcha_GenerateAndVerify(t *testing.T) {
 	if !strings.HasPrefix(image, "data:image") {
 		t.Errorf("image does not look like a data URI: %.20q", image)
 	}
-	if captcha.Verify(id, "wrong") {
+	if c.Verify(id, "wrong") {
 		t.Error("Verify should fail for a wrong answer")
 	}
 }
 
 func TestCaptcha_VerifyConsumes(t *testing.T) {
-	store := NewLruCache(10, time.Minute)
-	captcha := NewCaptcha(&CaptchaConfig{}, store)
+	store := cache.NewLru(10, time.Minute)
+	c := New(&Config{}, store)
 
-	id, _, err := captcha.Generate()
+	id, _, err := c.Generate()
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -55,17 +48,17 @@ func TestCaptcha_VerifyConsumes(t *testing.T) {
 	if answer == "" {
 		t.Fatal("captcha answer was not stored")
 	}
-	if !captcha.Verify(id, answer) {
+	if !c.Verify(id, answer) {
 		t.Fatal("Verify should succeed for the correct answer")
 	}
-	if captcha.Verify(id, answer) {
+	if c.Verify(id, answer) {
 		t.Error("second Verify should fail (answer already consumed)")
 	}
 }
 
-func TestNewCaptcha_NilSafe(t *testing.T) {
-	captcha := NewCaptcha(nil, nil)
-	id, image, err := captcha.Generate()
+func TestNew_NilSafe(t *testing.T) {
+	c := New(nil, nil)
+	id, image, err := c.Generate()
 	if err != nil {
 		t.Fatalf("Generate with nil config/store: %v", err)
 	}

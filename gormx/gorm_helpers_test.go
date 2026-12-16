@@ -1,13 +1,12 @@
-package vbasedata
+package gormx
 
 import (
 	"errors"
-	"io"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/aveyuan/vbasedata/v2/internal/testenv"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
 	glogger "gorm.io/gorm/logger"
@@ -56,7 +55,6 @@ func TestBuildPGDsn(t *testing.T) {
 		if got != base {
 			t.Errorf("got %q, want %q", got, base)
 		}
-		// case-insensitive
 		if got := buildPGDsn("h", "5432", "u", "p", "d", "disable", "Local"); got != base {
 			t.Errorf("Local: got %q, want %q", got, base)
 		}
@@ -88,7 +86,7 @@ func TestBuildPGDsn(t *testing.T) {
 }
 
 func TestBuildMySQLDSNAllowsNativePasswords(t *testing.T) {
-	got := buildMySQLDSN(&GormConfig{
+	got := buildMySQLDSN(&Config{
 		Username: "user",
 		Password: "pass",
 		Address:  "127.0.0.1:3306",
@@ -104,10 +102,10 @@ func TestParseLogLevel(t *testing.T) {
 		"error":  glogger.Error,
 		"warn":   glogger.Warn,
 		"info":   glogger.Info,
-		"INFO":   glogger.Info, // case-insensitive
-		" warn ": glogger.Warn, // trimmed
-		"":       glogger.Warn, // default
-		"bogus":  glogger.Warn, // default
+		"INFO":   glogger.Info,
+		" warn ": glogger.Warn,
+		"":       glogger.Warn,
+		"bogus":  glogger.Warn,
 	}
 	for in, want := range cases {
 		if got := parseLogLevel(in); got != want {
@@ -136,7 +134,7 @@ func TestIsPGDatabaseDoesNotExistErr(t *testing.T) {
 		t.Error("expected true for PG SQLSTATE 3D000")
 	}
 	if !isPGDatabaseDoesNotExistErr(errors.New(`database "x" does not exist`)) {
-		t.Error("expected true for message containing 'does not exist'")
+		t.Error("expected true for message containing database and does not exist")
 	}
 	if isPGDatabaseDoesNotExistErr(&pgconn.PgError{Code: "42P01"}) {
 		t.Error("expected false for unrelated PG code")
@@ -181,14 +179,13 @@ func TestBuildSQLiteDSN(t *testing.T) {
 	}
 }
 
-func TestNewGorm_SQLiteMemorySingleConn(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	db, closeFn, err := NewGorm(&GormConfig{
+func TestNew_SQLiteMemorySingleConn(t *testing.T) {
+	db, closeFn, err := New(&Config{
 		Type:   "sqlite",
 		DBPath: ":memory:",
-	}, log)
+	}, testenv.DiscardLogger())
 	if err != nil {
-		t.Fatalf("NewGorm sqlite memory: %v", err)
+		t.Fatalf("New sqlite memory: %v", err)
 	}
 	defer closeFn()
 
@@ -201,20 +198,35 @@ func TestNewGorm_SQLiteMemorySingleConn(t *testing.T) {
 	}
 }
 
-func TestNewGorm_TablePrefix(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	db, closeFn, err := NewGorm(&GormConfig{
+func TestNew_TablePrefix(t *testing.T) {
+	db, closeFn, err := New(&Config{
 		Type:        "sqlite",
 		DBPath:      ":memory:",
 		TablePrefix: "vb_",
-	}, log)
+	}, testenv.DiscardLogger())
 	if err != nil {
-		t.Fatalf("NewGorm sqlite prefix: %v", err)
+		t.Fatalf("New sqlite prefix: %v", err)
 	}
 	defer closeFn()
 
 	if got := db.NamingStrategy.TableName("user"); got != "vb_user" {
 		t.Errorf("TableName(user) = %q, want vb_user", got)
+	}
+}
+
+func TestNew_DoesNotMutateInputConfig(t *testing.T) {
+	c := &Config{
+		Type:   " SQLITE ",
+		DBPath: filepath.Join(t.TempDir(), "immutable.db"),
+	}
+	_, closeFn, err := New(c, testenv.DiscardLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer closeFn()
+
+	if c.Conns != nil || c.LogConfig != nil || c.Type != " SQLITE " {
+		t.Errorf("New mutated caller config: %+v", c)
 	}
 }
 
@@ -233,50 +245,18 @@ func TestSystemTimeZoneName(t *testing.T) {
 	})
 }
 
-// TestNewGorm_Defaults verifies that NewGorm fills in default Conns/Logconfig
-// values in-place when the caller leaves them unset.
-func TestNewGorm_Defaults(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	c := &GormConfig{
-		Type:   "sqlite",
-		DBPath: filepath.Join(t.TempDir(), "defaults.db"),
-	}
-	_, closeFn, err := NewGorm(c, log)
-	if err != nil {
-		t.Fatalf("NewGorm: %v", err)
-	}
-	defer closeFn()
-
-	if c.Conns == nil {
-		t.Fatal("expected Conns to be populated")
-	}
-	if c.Conns.Maxidle != 5 || c.Conns.Maxopen != 10 || c.Conns.Maxlifetime != 1800 || c.Conns.Maxidletime != 600 {
-		t.Errorf("unexpected Conns defaults: %+v", c.Conns)
-	}
-	if c.Logconfig == nil {
-		t.Fatal("expected Logconfig to be populated")
-	}
-	if c.Logconfig.SlowThreshold != 3000 {
-		t.Errorf("SlowThreshold = %d, want 3000", c.Logconfig.SlowThreshold)
-	}
-}
-
-func TestNewGorm_NilConfig(t *testing.T) {
-	if _, _, err := NewGorm(nil, slog.Default()); err == nil {
+func TestNew_NilAndInvalidConfig(t *testing.T) {
+	if _, _, err := New(nil, testenv.DiscardLogger()); err == nil {
 		t.Error("expected error for nil config")
 	}
-}
-
-func TestNewGorm_RejectsInvalidConfig(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cases := []GormConfig{
+	cases := []Config{
 		{Type: "mysql"},
 		{Type: "postgres", Address: "127.0.0.1:5432"},
 		{Type: "unknown"},
 	}
 	for _, cfg := range cases {
-		if _, _, err := NewGorm(&cfg, log); err == nil {
-			t.Errorf("NewGorm(%+v) returned nil error", cfg)
+		if _, _, err := New(&cfg, testenv.DiscardLogger()); err == nil {
+			t.Errorf("New(%+v) returned nil error", cfg)
 		}
 	}
 }

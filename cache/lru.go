@@ -1,4 +1,4 @@
-package vbasedata
+package cache
 
 import (
 	"strconv"
@@ -15,7 +15,7 @@ type LruCache struct {
 	mu  sync.Mutex // 保护多步缓存操作的原子性
 }
 
-func NewLruCache(size int, exp time.Duration) *LruCache {
+func NewLru(size int, exp time.Duration) *LruCache {
 	return &LruCache{
 		lru: expirable.NewLRU[string, string](size, nil, exp),
 	}

@@ -1,4 +1,4 @@
-package vbasedata
+package cache
 
 import (
 	"context"
@@ -9,29 +9,29 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-const defaultRedisCacheTimeout = 5 * time.Second
+const defaultRedisTimeout = 5 * time.Second
 
-var errRedisCacheClientNil = errors.New("redis cache client is nil")
+var errRedisClientNil = errors.New("redis cache client is nil")
 
-// RedisCacheOption configures optional behaviors on RedisCache.
-type RedisCacheOption func(*RedisCache)
+// RedisOption configures optional behaviors on RedisCache.
+type RedisOption func(*RedisCache)
 
-// WithRedisCachePrefix adds a key prefix to isolate keys in a shared Redis DB.
-func WithRedisCachePrefix(prefix string) RedisCacheOption {
+// WithPrefix adds a key prefix to isolate keys in a shared Redis DB.
+func WithPrefix(prefix string) RedisOption {
 	return func(c *RedisCache) {
 		c.prefix = prefix
 	}
 }
 
-// WithRedisCacheLogger configures a logger used to report unexpected Redis errors.
-func WithRedisCacheLogger(logger *slog.Logger) RedisCacheOption {
+// WithLogger configures a logger used to report unexpected Redis errors.
+func WithLogger(logger *slog.Logger) RedisOption {
 	return func(c *RedisCache) {
 		c.logger = logger
 	}
 }
 
-// WithRedisCacheTimeout sets the per-operation timeout for Redis commands.
-func WithRedisCacheTimeout(timeout time.Duration) RedisCacheOption {
+// WithTimeout sets the per-operation timeout for Redis commands.
+func WithTimeout(timeout time.Duration) RedisOption {
 	return func(c *RedisCache) {
 		if timeout > 0 {
 			c.timeout = timeout
@@ -51,11 +51,11 @@ type RedisCache struct {
 
 var _ Cache = (*RedisCache)(nil)
 
-func NewRedisCache(client redis.UniversalClient, expiration time.Duration, opts ...RedisCacheOption) *RedisCache {
+func NewRedis(client redis.UniversalClient, expiration time.Duration, opts ...RedisOption) *RedisCache {
 	c := &RedisCache{
 		client:     client,
 		expiration: expiration,
-		timeout:    defaultRedisCacheTimeout,
+		timeout:    defaultRedisTimeout,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -75,7 +75,7 @@ func (c *RedisCache) fullKey(id string) string {
 func (c *RedisCache) opContext() (context.Context, context.CancelFunc) {
 	timeout := c.timeout
 	if timeout <= 0 {
-		timeout = defaultRedisCacheTimeout
+		timeout = defaultRedisTimeout
 	}
 	return context.WithTimeout(context.Background(), timeout)
 }
@@ -91,7 +91,7 @@ func (c *RedisCache) logError(op, key string, err error) {
 
 func (c *RedisCache) Set(id, value string) error {
 	if c == nil || c.client == nil {
-		return errRedisCacheClientNil
+		return errRedisClientNil
 	}
 	ctx, cancel := c.opContext()
 	defer cancel()
@@ -130,7 +130,7 @@ func (c *RedisCache) Get(id string, clear bool) string {
 
 func (c *RedisCache) Incr(id string) error {
 	if c == nil || c.client == nil {
-		return errRedisCacheClientNil
+		return errRedisClientNil
 	}
 	ctx, cancel := c.opContext()
 	defer cancel()

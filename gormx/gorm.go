@@ -1,4 +1,4 @@
-package vbasedata
+package gormx
 
 import (
 	"context"
@@ -96,7 +96,7 @@ func quotePGIdent(s string) string {
 	return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
 }
 
-func buildMySQLDSN(c *GormConfig, dbName string) string {
+func buildMySQLDSN(c *Config, dbName string) string {
 	return (&mysqldriver.Config{
 		User:                 c.Username,
 		Passwd:               c.Password,
@@ -114,7 +114,7 @@ func buildMySQLDSN(c *GormConfig, dbName string) string {
 	}).FormatDSN()
 }
 
-func newMySQLDialector(c *GormConfig, dbName string) gorm.Dialector {
+func newMySQLDialector(c *Config, dbName string) gorm.Dialector {
 	return mysql.New(mysql.Config{
 		DSN:                       buildMySQLDSN(c, dbName),
 		DefaultStringSize:         256,
@@ -125,7 +125,7 @@ func newMySQLDialector(c *GormConfig, dbName string) gorm.Dialector {
 	})
 }
 
-func ensureMySQLDatabase(c *GormConfig, glog *gorm.Config) error {
+func ensureMySQLDatabase(c *Config, glog *gorm.Config) error {
 	adminDB, err := gorm.Open(newMySQLDialector(c, ""), glog)
 	if err != nil {
 		return err
@@ -177,7 +177,7 @@ func buildPGDsn(host, port, username, password, dbname, sslmode, tz string) stri
 	return base + fmt.Sprintf(" TimeZone=%s", quotePGDSNValue(tz))
 }
 
-func normalizePostgresOptions(c *GormConfig) (host, port, sslmode, tz string) {
+func normalizePostgresOptions(c *Config) (host, port, sslmode, tz string) {
 	host = c.Address
 	port = "5432"
 	if h, p, err := net.SplitHostPort(c.Address); err == nil {
@@ -204,7 +204,7 @@ func normalizePostgresOptions(c *GormConfig) (host, port, sslmode, tz string) {
 	return host, port, sslmode, tz
 }
 
-func ensurePGDatabase(c *GormConfig, glog *gorm.Config, host, port, sslmode, tz string) error {
+func ensurePGDatabase(c *Config, glog *gorm.Config, host, port, sslmode, tz string) error {
 	adminDsn := buildPGDsn(host, port, c.Username, c.Password, "postgres", sslmode, tz)
 	adminDB, err := gorm.Open(postgres.Open(adminDsn), glog)
 	if err != nil {
@@ -233,7 +233,7 @@ func ensurePGDatabase(c *GormConfig, glog *gorm.Config, host, port, sslmode, tz 
 	return nil
 }
 
-type GormConfig struct {
+type Config struct {
 	Type        string     `yaml:"type" json:"type"`                 // 类型 mysql/pg/postgres/sqlite
 	DBPath      string     `yaml:"db_path" json:"db_path"`           // 数据库路径
 	Name        string     `yaml:"name" json:"name"`                 // 别名，用来区分多个gorm客户端
@@ -244,12 +244,12 @@ type GormConfig struct {
 	SSLMode     string     `yaml:"sslmode" json:"sslmode"`           // Postgres sslmode
 	TimeZone    string     `yaml:"timezone" json:"timezone"`         // Postgres timezone
 	TablePrefix string     `yaml:"table_prefix" json:"table_prefix"` // 表前缀
-	Logconfig   *Logconfig `yaml:"logconfig" json:"logconfig"`       // 日志配置
+	LogConfig   *LogConfig `yaml:"logconfig" json:"logconfig"`       // 日志配置
 	Conns       *Conns     `yaml:"conns" json:"conns"`               // 连接池配置
 }
 
-// Logconfig 日志配置
-type Logconfig struct {
+// LogConfig 日志配置
+type LogConfig struct {
 	SlowThreshold             int    `yaml:"slow_threshold" json:"slow_threshold"`                               // 慢 SQL 阈值 单位：毫秒
 	IgnoreRecordNotFoundError bool   `yaml:"ignore_record_not_found_error" json:"ignore_record_not_found_error"` // 忽略ErrRecordNotFound（记录未找到）错误
 	Colorful                  bool   `yaml:"colorful" json:"colorful"`                                           // 是否彩色打印
@@ -265,8 +265,8 @@ type Conns struct {
 	Maxidletime int `yaml:"maxidletime" json:"maxidletime"` // 空闲连接最大存活时间 单位：秒
 }
 
-func defaultLogConfig(conf *Logconfig) Logconfig {
-	defaults := Logconfig{
+func defaultLogConfig(conf *LogConfig) LogConfig {
+	defaults := LogConfig{
 		SlowThreshold:             3000,
 		IgnoreRecordNotFoundError: true,
 	}
@@ -308,21 +308,21 @@ func defaultConns(conf *Conns) Conns {
 	return defaults
 }
 
-func normalizeGormConfig(c *GormConfig) GormConfig {
+func normalizeConfig(c *Config) Config {
 	cfg := *c
-	logConfig := defaultLogConfig(c.Logconfig)
+	logConfig := defaultLogConfig(c.LogConfig)
 	conns := defaultConns(c.Conns)
 	cfg.Type = strings.ToLower(strings.TrimSpace(c.Type))
 	cfg.DBPath = strings.TrimSpace(c.DBPath)
 	if cfg.DBPath == "" {
 		cfg.DBPath = "data.db"
 	}
-	cfg.Logconfig = &logConfig
+	cfg.LogConfig = &logConfig
 	cfg.Conns = &conns
 	return cfg
 }
 
-func validateGormConfig(c *GormConfig) error {
+func validateConfig(c *Config) error {
 	switch c.Type {
 	case "", "sqlite":
 		return nil
@@ -342,28 +342,20 @@ func validateGormConfig(c *GormConfig) error {
 	}
 }
 
-func applyNormalizedGormConfig(dst *GormConfig, src *GormConfig) {
-	dst.Type = src.Type
-	dst.DBPath = src.DBPath
-	dst.Logconfig = src.Logconfig
-	dst.Conns = src.Conns
-}
-
-func newGormConfig(c *GormConfig, log *slog.Logger) *gorm.Config {
-	glog := &gorm.Config{
+func newGormConfig(c *Config, log *slog.Logger) *gorm.Config {
+	return &gorm.Config{
 		Logger: logger.NewSlogLogger(log, logger.Config{
-			SlowThreshold:             time.Duration(c.Logconfig.SlowThreshold) * time.Millisecond,
-			Colorful:                  c.Logconfig.Colorful,
-			IgnoreRecordNotFoundError: c.Logconfig.IgnoreRecordNotFoundError,
-			ParameterizedQueries:      c.Logconfig.ParameterizedQueries,
-			LogLevel:                  parseLogLevel(c.Logconfig.Level),
+			SlowThreshold:             time.Duration(c.LogConfig.SlowThreshold) * time.Millisecond,
+			Colorful:                  c.LogConfig.Colorful,
+			IgnoreRecordNotFoundError: c.LogConfig.IgnoreRecordNotFoundError,
+			ParameterizedQueries:      c.LogConfig.ParameterizedQueries,
+			LogLevel:                  parseLogLevel(c.LogConfig.Level),
 		}),
 		NamingStrategy: schema.NamingStrategy{
 			TablePrefix:   c.TablePrefix,
 			SingularTable: true,
 		},
 	}
-	return glog
 }
 
 func isSQLiteMemoryDSN(dbPath string) bool {
@@ -393,7 +385,7 @@ func buildSQLiteDSN(dbPath string) string {
 	return dbPath + sep + strings.Join(params, "&")
 }
 
-func openGormDB(c *GormConfig, glog *gorm.Config) (*gorm.DB, error) {
+func openGormDB(c *Config, glog *gorm.Config) (*gorm.DB, error) {
 	switch c.Type {
 	case "mysql":
 		db, err := gorm.Open(newMySQLDialector(c, c.DBName), glog)
@@ -432,7 +424,7 @@ func openGormDB(c *GormConfig, glog *gorm.Config) (*gorm.DB, error) {
 	}
 }
 
-func logDBConnected(log *slog.Logger, c *GormConfig) {
+func logDBConnected(log *slog.Logger, c *Config) {
 	switch c.Type {
 	case "mysql":
 		log.Info(fmt.Sprintf("数据库配置:%s:******@tcp(%s)/%s?charset=utf8mb4&parseTime=true&loc=Local 连接成功", c.Username, c.Address, c.DBName))
@@ -456,17 +448,16 @@ func applyConnPool(sqlDB interface {
 	}
 }
 
-// NewGorm 初始化一个 gorm 客户端。
-func NewGorm(c *GormConfig, log *slog.Logger) (*gorm.DB, func(), error) {
+// New 初始化一个 GORM 客户端（不会修改调用方传入的 Config）。
+func New(c *Config, log *slog.Logger) (*gorm.DB, func(), error) {
 	if c == nil {
 		return nil, nil, errors.New("GORM配置参数不能为空")
 	}
 	if log == nil {
 		log = slog.Default()
 	}
-	cfg := normalizeGormConfig(c)
-	applyNormalizedGormConfig(c, &cfg)
-	if err := validateGormConfig(&cfg); err != nil {
+	cfg := normalizeConfig(c)
+	if err := validateConfig(&cfg); err != nil {
 		return nil, nil, err
 	}
 	glog := newGormConfig(&cfg, log)
@@ -496,11 +487,11 @@ func NewGorm(c *GormConfig, log *slog.Logger) (*gorm.DB, func(), error) {
 		conns.Maxopen = 1
 	}
 	applyConnPool(sqlDB, &conns)
-	theF := func() {
+	closeFn := func() {
 		log.Info(fmt.Sprintf("DB 连接池关闭-%v", cfg.DBName))
 		if err := sqlDB.Close(); err != nil {
 			log.Error("DB 连接池关闭失败", "database", cfg.DBName, "error", err)
 		}
 	}
-	return db, theF, nil
+	return db, closeFn, nil
 }

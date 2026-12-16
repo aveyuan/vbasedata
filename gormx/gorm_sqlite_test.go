@@ -1,11 +1,11 @@
-package vbasedata
+package gormx
 
 import (
-	"io"
-	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/aveyuan/vbasedata/v2/internal/testenv"
 )
 
 type gormSQLiteTestUser struct {
@@ -15,16 +15,15 @@ type gormSQLiteTestUser struct {
 	CreatedAt time.Time
 }
 
-func TestNewGorm_SQLite(t *testing.T) {
+func TestNew_SQLite(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "gorm_sqlite_test.db")
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	db, closeFn, err := NewGorm(&GormConfig{
+	db, closeFn, err := New(&Config{
 		Type:   "sqlite",
 		DBPath: dbPath,
-	}, log)
+	}, testenv.DiscardLogger())
 	if err != nil {
-		t.Fatalf("NewGorm sqlite: %v", err)
+		t.Fatalf("New sqlite: %v", err)
 	}
 	defer closeFn()
 

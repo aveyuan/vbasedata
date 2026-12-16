@@ -1,48 +1,37 @@
-package vbasedata
+package email
 
 import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveyuan/vbasedata/v2/internal/testenv"
 )
 
-// TestEmail_SendMsg 通过真实 SMTP 发送一封测试邮件。
-// 优先使用 VB_TEST_SMTP_* 环境变量；未设置时回退到默认值，
-// 若默认设置发送失败则跳过（视为本地无可用 SMTP），显式配置了才判定失败。
-//
-// 可用环境变量：
-//
-//	VB_TEST_SMTP_HOST  SMTP 主机（默认 127.0.0.1）
-//	VB_TEST_SMTP_PORT  端口（默认 25）
-//	VB_TEST_SMTP_FROM  发件人，对应 EmailConfig.Form（默认 test@example.com）
-//	VB_TEST_SMTP_TO    收件人（默认 test@example.com）
-//	VB_TEST_SMTP_USER  认证用户名（可选）
-//	VB_TEST_SMTP_PASS  认证密码（可选）
-//	VB_TEST_SMTP_TLS   置为 1/true 时启用隐式 SSL/TLS（可选）
 func TestEmail_SendMsg(t *testing.T) {
-	requireIntegration(t)
-	host, d1 := testEnvDefault("VB_TEST_SMTP_HOST", "127.0.0.1")
-	port, d2 := testEnvDefault("VB_TEST_SMTP_PORT", "25")
-	from, d3 := testEnvDefault("VB_TEST_SMTP_FROM", "test@example.com")
-	to, d4 := testEnvDefault("VB_TEST_SMTP_TO", "test@example.com")
+	testenv.RequireIntegration(t)
+	host, d1 := testenv.EnvDefault("VB_TEST_SMTP_HOST", "127.0.0.1")
+	port, d2 := testenv.EnvDefault("VB_TEST_SMTP_PORT", "25")
+	from, d3 := testenv.EnvDefault("VB_TEST_SMTP_FROM", "test@example.com")
+	to, d4 := testenv.EnvDefault("VB_TEST_SMTP_TO", "test@example.com")
 	user := os.Getenv("VB_TEST_SMTP_USER")
 	pass := os.Getenv("VB_TEST_SMTP_PASS")
 	tlsEnv := strings.TrimSpace(os.Getenv("VB_TEST_SMTP_TLS"))
-	tls := tlsEnv == "1" || strings.EqualFold(tlsEnv, "true")
+	useTLS := tlsEnv == "1" || strings.EqualFold(tlsEnv, "true")
 	usingDefault := d1 || d2 || d3 || d4
 
-	e := NewEmail(&EmailConfig{
+	e := New(&Config{
 		Username: user,
 		Password: pass,
 		Host:     host,
 		Port:     port,
-		Form:     from,
-		Tls:      tls,
-	}, discardLogger())
+		From:     from,
+		Tls:      useTLS,
+	}, testenv.DiscardLogger())
 
 	err := e.SendMsg(&Msg{
-		Title:    "vbasedata SMTP test",
-		Body:     "this is a test message from vbasedata",
+		Title:    "vbasedata v2 SMTP test",
+		Body:     "this is a test message from vbasedata v2",
 		To:       to,
 		BodyType: TextBodyType,
 	})
@@ -60,34 +49,34 @@ func TestEmail_Validation(t *testing.T) {
 		t.Error("expected error for nil Email receiver")
 	}
 
-	eNilCfg := NewEmail(nil, discardLogger())
+	eNilCfg := New(nil, testenv.DiscardLogger())
 	if err := eNilCfg.SendMsg(&Msg{}); err == nil {
-		t.Error("expected error for nil EmailConfig")
+		t.Error("expected error for nil Config")
 	}
 
-	e := NewEmail(&EmailConfig{Host: "smtp.example.com", Form: "a@example.com"}, discardLogger())
+	e := New(&Config{Host: "smtp.example.com", From: "a@example.com"}, testenv.DiscardLogger())
 	if err := e.SendMsg(nil); err == nil {
 		t.Error("expected error for nil Msg")
 	}
 
-	eEmptyHost := NewEmail(&EmailConfig{Host: "  ", Form: "a@example.com"}, discardLogger())
+	eEmptyHost := New(&Config{Host: "  ", From: "a@example.com"}, testenv.DiscardLogger())
 	if err := eEmptyHost.SendMsg(&Msg{To: "b@example.com"}); err == nil {
 		t.Error("expected error for empty SMTP host")
 	}
 
-	eBadPort := NewEmail(&EmailConfig{Host: "smtp.example.com", Port: "invalid", Form: "a@example.com"}, discardLogger())
+	eBadPort := New(&Config{Host: "smtp.example.com", Port: "invalid", From: "a@example.com"}, testenv.DiscardLogger())
 	if err := eBadPort.SendMsg(&Msg{To: "b@example.com", Title: "t", Body: "b"}); err == nil {
 		t.Error("expected error for invalid SMTP port")
 	}
 
-	eNoRecipient := NewEmail(&EmailConfig{Host: "smtp.example.com", From: "a@example.com"}, discardLogger())
+	eNoRecipient := New(&Config{Host: "smtp.example.com", From: "a@example.com"}, testenv.DiscardLogger())
 	if err := eNoRecipient.SendMsg(&Msg{Title: "t", Body: "b"}); err == nil {
 		t.Error("expected error when no recipient is provided")
 	}
 }
 
-func TestEmailConfig_FromFallbackAndTimeout(t *testing.T) {
-	cfg := &EmailConfig{Form: "legacy@example.com"}
+func TestConfig_FromFallbackAndTimeout(t *testing.T) {
+	cfg := &Config{Form: "legacy@example.com"}
 	if got := cfg.fromAddress(); got != "legacy@example.com" {
 		t.Errorf("fromAddress fallback = %q, want legacy@example.com", got)
 	}
@@ -95,8 +84,8 @@ func TestEmailConfig_FromFallbackAndTimeout(t *testing.T) {
 	if got := cfg.fromAddress(); got != "modern@example.com" {
 		t.Errorf("fromAddress prefers From = %q, want modern@example.com", got)
 	}
-	if got := cfg.sendTimeout(); got != defaultEmailTimeout {
-		t.Errorf("default sendTimeout = %v, want %v", got, defaultEmailTimeout)
+	if got := cfg.sendTimeout(); got != defaultTimeout {
+		t.Errorf("default sendTimeout = %v, want %v", got, defaultTimeout)
 	}
 	cfg.Timeout = 25
 	if got := cfg.sendTimeout().Seconds(); got != 25 {

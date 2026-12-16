@@ -1,4 +1,4 @@
-package vbasedata
+package email
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"github.com/wneessen/go-mail"
 )
 
-const defaultEmailTimeout = 10 * time.Second
+const defaultTimeout = 10 * time.Second
 
-type EmailConfig struct {
+type Config struct {
 	Username string `yaml:"username" json:"username"`
 	Password string `yaml:"password" json:"password"`
 	Host     string `yaml:"host" json:"host"`
@@ -25,18 +25,18 @@ type EmailConfig struct {
 	Timeout  int    `yaml:"timeout" json:"timeout"` // SMTP 发送超时，单位秒，默认 10
 }
 
-func (c *EmailConfig) fromAddress() string {
+func (c *Config) fromAddress() string {
 	if from := strings.TrimSpace(c.From); from != "" {
 		return from
 	}
 	return strings.TrimSpace(c.Form)
 }
 
-func (c *EmailConfig) sendTimeout() time.Duration {
+func (c *Config) sendTimeout() time.Duration {
 	if c.Timeout > 0 {
 		return time.Duration(c.Timeout) * time.Second
 	}
-	return defaultEmailTimeout
+	return defaultTimeout
 }
 
 type BodyType string
@@ -47,16 +47,21 @@ const (
 )
 
 type Email struct {
-	c    *EmailConfig
+	c    *Config
 	slog *slog.Logger
 }
 
-func NewEmail(c *EmailConfig, log *slog.Logger) *Email {
+func New(c *Config, log *slog.Logger) *Email {
 	if log == nil {
 		log = slog.Default()
 	}
+	var cfgCopy *Config
+	if c != nil {
+		copied := *c
+		cfgCopy = &copied
+	}
 	return &Email{
-		c:    c,
+		c:    cfgCopy,
 		slog: log,
 	}
 }

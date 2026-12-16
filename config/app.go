@@ -1,4 +1,4 @@
-package vbasedata
+package config
 
 type App struct {
 	AppName string `yaml:"app_name" json:"app_name"`

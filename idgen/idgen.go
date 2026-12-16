@@ -1,29 +1,27 @@
-package vbasedata
+package idgen
 
 import (
 	"errors"
 	"fmt"
 	"math/bits"
 
-	"github.com/yitter/idgenerator-go/idgen"
+	yidgen "github.com/yitter/idgenerator-go/idgen"
 )
 
-type IdgeneratorConfig struct {
+type Config struct {
 	WorkerId          uint16 `yaml:"worker_id" json:"worker_id"`
 	WorkerIdBitLength byte   `yaml:"worker_id_bit_length" json:"worker_id_bit_length"` // 默认 4（最多 16 节点）
 	SeqBitLength      byte   `yaml:"seq_bit_length" json:"seq_bit_length"`             // 默认 6
 	BaseTime          int64  `yaml:"base_time" json:"base_time"`                       // 可选，毫秒时间戳
 }
 
-type Idgenerator struct {
-	gen *idgen.DefaultIdGenerator
+type Generator struct {
+	gen *yidgen.DefaultIdGenerator
 }
 
-// NewIdgenerator 创建一个独立的雪花ID生成器实例。
-// 使用 NewDefaultIdGenerator 而非全局的 idgen.SetIdGenerator，
-// 这样多个实例（不同 workId）之间互不影响。
+// New 创建一个独立的雪花 ID 生成器实例。
 // 默认 WorkerIdBitLength=4（支持 0~15），当传入更大的 workId 时自动按需扩位，避免底层 panic。
-func NewIdgenerator(workId uint16) *Idgenerator {
+func New(workId uint16) *Generator {
 	bitLen := byte(4)
 	if workId > 15 {
 		bitLen = byte(bits.Len16(workId))
@@ -38,18 +36,18 @@ func NewIdgenerator(workId uint16) *Idgenerator {
 			seqLen = 3
 		}
 	}
-	options := idgen.NewIdGeneratorOptions(workId)
+	options := yidgen.NewIdGeneratorOptions(workId)
 	options.WorkerIdBitLength = bitLen
 	options.SeqBitLength = seqLen
-	return &Idgenerator{
-		gen: idgen.NewDefaultIdGenerator(options),
+	return &Generator{
+		gen: yidgen.NewDefaultIdGenerator(options),
 	}
 }
 
-// NewIdgeneratorWithConfig 根据显式配置创建雪花 ID 生成器并校验参数边界。
-func NewIdgeneratorWithConfig(c *IdgeneratorConfig) (*Idgenerator, error) {
+// NewWithConfig 根据显式配置创建雪花 ID 生成器并校验参数边界。
+func NewWithConfig(c *Config) (*Generator, error) {
 	if c == nil {
-		return nil, errors.New("idgenerator 配置不能为空")
+		return nil, errors.New("idgen 配置不能为空")
 	}
 	workerBitLen := c.WorkerIdBitLength
 	if workerBitLen == 0 {
@@ -73,17 +71,17 @@ func NewIdgeneratorWithConfig(c *IdgeneratorConfig) (*Idgenerator, error) {
 		return nil, fmt.Errorf("WorkerId(%d) 超过最大值 %d (WorkerIdBitLength=%d)", c.WorkerId, maxWorkerID, workerBitLen)
 	}
 
-	options := idgen.NewIdGeneratorOptions(c.WorkerId)
+	options := yidgen.NewIdGeneratorOptions(c.WorkerId)
 	options.WorkerIdBitLength = workerBitLen
 	options.SeqBitLength = seqBitLen
 	if c.BaseTime > 0 {
 		options.BaseTime = c.BaseTime
 	}
-	return &Idgenerator{
-		gen: idgen.NewDefaultIdGenerator(options),
+	return &Generator{
+		gen: yidgen.NewDefaultIdGenerator(options),
 	}, nil
 }
 
-func (t *Idgenerator) NextId() int64 {
-	return t.gen.NewLong()
+func (g *Generator) NextId() int64 {
+	return g.gen.NewLong()
 }

@@ -1,4 +1,4 @@
-package vbasedata
+package cache
 
 import (
 	"time"
@@ -17,11 +17,11 @@ type Cache interface {
 	Verify(id, answer string, clear bool) bool
 }
 
-// NewCache uses Redis when a client is configured; otherwise it keeps values
+// New uses Redis when a client is configured; otherwise it keeps values
 // in an in-process LRU cache.
-func NewCache(client redis.UniversalClient, size int, expiration time.Duration) Cache {
+func New(client redis.UniversalClient, size int, expiration time.Duration, opts ...RedisOption) Cache {
 	if client != nil {
-		return NewRedisCache(client, expiration)
+		return NewRedis(client, expiration, opts...)
 	}
-	return NewLruCache(size, expiration)
+	return NewLru(size, expiration)
 }

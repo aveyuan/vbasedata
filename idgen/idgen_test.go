@@ -1,11 +1,11 @@
-package vbasedata
+package idgen
 
 import (
 	"testing"
 )
 
-func TestIdgenerator_Unique(t *testing.T) {
-	g := NewIdgenerator(1)
+func TestGenerator_Unique(t *testing.T) {
+	g := New(1)
 
 	const n = 5000
 	seen := make(map[int64]struct{}, n)
@@ -21,8 +21,8 @@ func TestIdgenerator_Unique(t *testing.T) {
 	}
 }
 
-func TestIdgenerator_Monotonic(t *testing.T) {
-	g := NewIdgenerator(2)
+func TestGenerator_Monotonic(t *testing.T) {
+	g := New(2)
 	prev := g.NextId()
 	for i := 0; i < 1000; i++ {
 		id := g.NextId()
@@ -33,9 +33,9 @@ func TestIdgenerator_Monotonic(t *testing.T) {
 	}
 }
 
-func TestIdgenerator_LargeWorkId(t *testing.T) {
+func TestGenerator_LargeWorkId(t *testing.T) {
 	for _, workID := range []uint16{16, 63, 1024} {
-		g := NewIdgenerator(workID)
+		g := New(workID)
 		id1 := g.NextId()
 		id2 := g.NextId()
 		if id1 <= 0 || id2 <= id1 {
@@ -44,27 +44,27 @@ func TestIdgenerator_LargeWorkId(t *testing.T) {
 	}
 }
 
-func TestNewIdgeneratorWithConfig(t *testing.T) {
-	if _, err := NewIdgeneratorWithConfig(nil); err == nil {
+func TestNewWithConfig(t *testing.T) {
+	if _, err := NewWithConfig(nil); err == nil {
 		t.Error("expected error for nil config")
 	}
-	if _, err := NewIdgeneratorWithConfig(&IdgeneratorConfig{WorkerId: 16, WorkerIdBitLength: 4}); err == nil {
+	if _, err := NewWithConfig(&Config{WorkerId: 16, WorkerIdBitLength: 4}); err == nil {
 		t.Error("expected error when WorkerId exceeds WorkerIdBitLength capacity")
 	}
-	if _, err := NewIdgeneratorWithConfig(&IdgeneratorConfig{WorkerId: 1, WorkerIdBitLength: 16}); err == nil {
+	if _, err := NewWithConfig(&Config{WorkerId: 1, WorkerIdBitLength: 16}); err == nil {
 		t.Error("expected error when WorkerIdBitLength > 15")
 	}
-	if _, err := NewIdgeneratorWithConfig(&IdgeneratorConfig{WorkerId: 1, WorkerIdBitLength: 12, SeqBitLength: 11}); err == nil {
+	if _, err := NewWithConfig(&Config{WorkerId: 1, WorkerIdBitLength: 12, SeqBitLength: 11}); err == nil {
 		t.Error("expected error when WorkerIdBitLength + SeqBitLength > 22")
 	}
 
-	g, err := NewIdgeneratorWithConfig(&IdgeneratorConfig{
+	g, err := NewWithConfig(&Config{
 		WorkerId:          30,
 		WorkerIdBitLength: 6,
 		SeqBitLength:      8,
 	})
 	if err != nil {
-		t.Fatalf("NewIdgeneratorWithConfig valid: %v", err)
+		t.Fatalf("NewWithConfig valid: %v", err)
 	}
 	if id := g.NextId(); id <= 0 {
 		t.Fatalf("NextId returned non-positive id: %d", id)

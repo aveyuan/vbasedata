@@ -1,4 +1,4 @@
-package vbasedata
+package redisx
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-type RedisConfig struct {
+type Config struct {
 	Addr                  []string `json:"addr" yaml:"addr"`                                         // redis地址
 	Username              string   `json:"username" yaml:"username"`                                 // redis ACL 用户名（可选）
 	Auth                  string   `json:"auth" yaml:"auth"`                                         // redis密码
@@ -30,7 +30,7 @@ type RedisConfig struct {
 	TLSInsecureSkipVerify bool     `json:"tls_insecure_skip_verify" yaml:"tls_insecure_skip_verify"` // TLS 是否跳过证书校验
 }
 
-func buildRedisUniversalOptions(c *RedisConfig) (*redis.UniversalOptions, error) {
+func buildUniversalOptions(c *Config) (*redis.UniversalOptions, error) {
 	if c == nil {
 		return nil, errors.New("redis配置参数不能为空")
 	}
@@ -70,9 +70,9 @@ func buildRedisUniversalOptions(c *RedisConfig) (*redis.UniversalOptions, error)
 	return opts, nil
 }
 
-// NewRedis redis连接
-func NewRedis(c *RedisConfig, logger *slog.Logger) (redis.UniversalClient, func(), error) {
-	opts, err := buildRedisUniversalOptions(c)
+// New 初始化 Redis 客户端（支持单机、集群与哨兵模式），连接成功后返回关闭函数。
+func New(c *Config, logger *slog.Logger) (redis.UniversalClient, func(), error) {
+	opts, err := buildUniversalOptions(c)
 	if err != nil {
 		return nil, nil, err
 	}

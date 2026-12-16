@@ -1,9 +1,9 @@
-module github.com/aveyuan/vbasedata
+module github.com/aveyuan/vbasedata/v2
 
 go 1.27.3
 
 require (
-	github.com/alitto/pond v1.9.2
+	github.com/alitto/pond/v2 v2.7.3
 	github.com/aveyuan/base64Captcha v0.0.2
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
