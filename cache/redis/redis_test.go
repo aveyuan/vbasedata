@@ -1,4 +1,4 @@
-package cache
+package redis
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"github.com/aveyuan/vbasedata/v2/redisx"
 )
 
-func TestRedisCache_LocalEnv(t *testing.T) {
+func TestCache_LocalEnv(t *testing.T) {
 	testenv.RequireIntegration(t)
 	addr, usingDefault := testenv.EnvDefault("VB_TEST_REDIS_ADDR", "127.0.0.1:6379")
 	rdb, closeFn, err := redisx.New(&redisx.Config{
@@ -35,10 +35,7 @@ func TestRedisCache_LocalEnv(t *testing.T) {
 	key := fmt.Sprintf("vbasedata:v2:test:cache:%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = rdb.Del(context.Background(), key).Err() })
 
-	c := New(rdb, 1, time.Minute)
-	if _, ok := c.(*RedisCache); !ok {
-		t.Fatalf("New returned %T, want *RedisCache", c)
-	}
+	c := New(rdb, time.Minute)
 	if err := c.Set(key, "answer"); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
@@ -66,15 +63,8 @@ func TestRedisCache_LocalEnv(t *testing.T) {
 	}
 }
 
-func TestNew_FallsBackToLRU(t *testing.T) {
-	c := New(nil, 1, time.Minute)
-	if _, ok := c.(*LruCache); !ok {
-		t.Fatalf("New(nil) returned %T, want *LruCache", c)
-	}
-}
-
-func TestRedisCache_OptionsAndNilSafety(t *testing.T) {
-	c := NewRedis(nil, time.Minute,
+func TestCache_OptionsAndNilSafety(t *testing.T) {
+	c := New(nil, time.Minute,
 		WithPrefix("app:captcha:"),
 		WithTimeout(2*time.Second),
 		WithLogger(testenv.DiscardLogger()),

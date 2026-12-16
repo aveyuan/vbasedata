@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aveyuan/vbasedata/v2/cache"
+	"github.com/aveyuan/vbasedata/v2/cache/lru"
 )
 
 func TestNew_DoesNotMutateInputConfig(t *testing.T) {
 	c := &Config{}
-	New(c, cache.NewLru(10, time.Minute))
+	New(c, lru.New(10, time.Minute))
 
 	if c.Width != 0 || c.Height != 0 || len(c.Fonts) != 0 || c.BgColor != nil {
 		t.Errorf("New mutated caller config: %+v", c)
@@ -18,7 +18,7 @@ func TestNew_DoesNotMutateInputConfig(t *testing.T) {
 }
 
 func TestCaptcha_GenerateAndVerify(t *testing.T) {
-	store := cache.NewLru(10, time.Minute)
+	store := lru.New(10, time.Minute)
 	c := New(&Config{}, store)
 
 	id, image, err := c.Generate()
@@ -37,7 +37,7 @@ func TestCaptcha_GenerateAndVerify(t *testing.T) {
 }
 
 func TestCaptcha_VerifyConsumes(t *testing.T) {
-	store := cache.NewLru(10, time.Minute)
+	store := lru.New(10, time.Minute)
 	c := New(&Config{}, store)
 
 	id, _, err := c.Generate()

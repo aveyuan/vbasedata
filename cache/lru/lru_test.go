@@ -1,12 +1,12 @@
-package cache
+package lru
 
 import (
 	"testing"
 	"time"
 )
 
-func TestLruCache_SetGet(t *testing.T) {
-	c := NewLru(10, time.Minute)
+func TestCache_SetGet(t *testing.T) {
+	c := New(10, time.Minute)
 	if err := c.Set("k", "v"); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
@@ -27,8 +27,8 @@ func TestLruCache_SetGet(t *testing.T) {
 	}
 }
 
-func TestLruCache_Incr(t *testing.T) {
-	c := NewLru(10, time.Minute)
+func TestCache_Incr(t *testing.T) {
+	c := New(10, time.Minute)
 	if err := c.Incr("n"); err != nil {
 		t.Fatalf("Incr: %v", err)
 	}
@@ -49,8 +49,8 @@ func TestLruCache_Incr(t *testing.T) {
 	}
 }
 
-func TestLruCache_Verify(t *testing.T) {
-	c := NewLru(10, time.Minute)
+func TestCache_Verify(t *testing.T) {
+	c := New(10, time.Minute)
 	_ = c.Set("id", "answer")
 	if c.Verify("id", "wrong", false) {
 		t.Error("Verify with wrong answer should be false")
@@ -69,8 +69,8 @@ func TestLruCache_Verify(t *testing.T) {
 	}
 }
 
-func TestLruCache_Expiry(t *testing.T) {
-	c := NewLru(10, 30*time.Millisecond)
+func TestCache_Expiry(t *testing.T) {
+	c := New(10, 30*time.Millisecond)
 	_ = c.Set("k", "v")
 	time.Sleep(60 * time.Millisecond)
 	if got := c.Get("k", false); got != "" {
@@ -78,8 +78,8 @@ func TestLruCache_Expiry(t *testing.T) {
 	}
 }
 
-func TestLruCache_Eviction(t *testing.T) {
-	c := NewLru(1, time.Minute)
+func TestCache_Eviction(t *testing.T) {
+	c := New(1, time.Minute)
 	_ = c.Set("a", "1")
 	_ = c.Set("b", "2")
 	if got := c.Get("a", false); got != "" {
@@ -90,8 +90,8 @@ func TestLruCache_Eviction(t *testing.T) {
 	}
 }
 
-func TestLruCache_VerifyConsumesAtomically(t *testing.T) {
-	c := NewLru(10, time.Minute)
+func TestCache_VerifyConsumesAtomically(t *testing.T) {
+	c := New(10, time.Minute)
 	if err := c.Set("id", "answer"); err != nil {
 		t.Fatalf("Set: %v", err)
 	}

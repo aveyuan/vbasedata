@@ -1,27 +1,30 @@
-package cache
+package lru
 
 import (
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/aveyuan/vbasedata/v2/cache"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 )
 
-var _ Cache = (*LruCache)(nil)
+var _ cache.Cache = (*Cache)(nil)
 
-type LruCache struct {
+// Cache 是基于内存的带过期时间 LRU 缓存实现。
+type Cache struct {
 	lru *expirable.LRU[string, string]
 	mu  sync.Mutex // 保护多步缓存操作的原子性
 }
 
-func NewLru(size int, exp time.Duration) *LruCache {
-	return &LruCache{
+// New 创建带容量上限与过期时间的内存 LRU 缓存。
+func New(size int, exp time.Duration) *Cache {
+	return &Cache{
 		lru: expirable.NewLRU[string, string](size, nil, exp),
 	}
 }
 
-func (c *LruCache) Set(id string, value string) error {
+func (c *Cache) Set(id string, value string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -29,7 +32,7 @@ func (c *LruCache) Set(id string, value string) error {
 	return nil
 }
 
-func (c *LruCache) Get(id string, clear bool) string {
+func (c *Cache) Get(id string, clear bool) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -43,7 +46,7 @@ func (c *LruCache) Get(id string, clear bool) string {
 	return value
 }
 
-func (c *LruCache) Incr(id string) error {
+func (c *Cache) Incr(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -62,7 +65,7 @@ func (c *LruCache) Incr(id string) error {
 	return nil
 }
 
-func (c *LruCache) Verify(id, answer string, clear bool) bool {
+func (c *Cache) Verify(id, answer string, clear bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

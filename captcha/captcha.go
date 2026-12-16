@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/aveyuan/base64Captcha"
-	"github.com/aveyuan/vbasedata/v2/cache"
+	"github.com/aveyuan/vbasedata/v2/cache/lru"
 )
 
 type Config struct {
@@ -53,7 +53,7 @@ func normalizeConfig(c *Config) Config {
 func New(c *Config, stor base64Captcha.Store) *Captcha {
 	cfg := normalizeConfig(c)
 	if stor == nil {
-		stor = cache.NewLru(1000, 5*time.Minute)
+		stor = lru.New(1000, 5*time.Minute)
 	}
 
 	driver := (&base64Captcha.DriverMath{

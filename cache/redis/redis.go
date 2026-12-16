@@ -1,4 +1,4 @@
-package cache
+package redis
 
 import (
 	"context"
@@ -6,53 +6,55 @@ import (
 	"log/slog"
 	"time"
 
-	redis "github.com/redis/go-redis/v9"
+	"github.com/aveyuan/vbasedata/v2/cache"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 const defaultRedisTimeout = 5 * time.Second
 
 var errRedisClientNil = errors.New("redis cache client is nil")
 
-// RedisOption configures optional behaviors on RedisCache.
-type RedisOption func(*RedisCache)
+// Option configures optional behaviors on Cache.
+type Option func(*Cache)
 
 // WithPrefix adds a key prefix to isolate keys in a shared Redis DB.
-func WithPrefix(prefix string) RedisOption {
-	return func(c *RedisCache) {
+func WithPrefix(prefix string) Option {
+	return func(c *Cache) {
 		c.prefix = prefix
 	}
 }
 
 // WithLogger configures a logger used to report unexpected Redis errors.
-func WithLogger(logger *slog.Logger) RedisOption {
-	return func(c *RedisCache) {
+func WithLogger(logger *slog.Logger) Option {
+	return func(c *Cache) {
 		c.logger = logger
 	}
 }
 
 // WithTimeout sets the per-operation timeout for Redis commands.
-func WithTimeout(timeout time.Duration) RedisOption {
-	return func(c *RedisCache) {
+func WithTimeout(timeout time.Duration) Option {
+	return func(c *Cache) {
 		if timeout > 0 {
 			c.timeout = timeout
 		}
 	}
 }
 
-// RedisCache stores short-lived values in Redis. Expiration is renewed on Set
-// and Incr, matching LruCache's write behavior.
-type RedisCache struct {
-	client     redis.UniversalClient
+// Cache stores short-lived values in Redis. Expiration is renewed on Set
+// and Incr, matching lru.Cache's write behavior.
+type Cache struct {
+	client     goredis.UniversalClient
 	expiration time.Duration
 	prefix     string
 	timeout    time.Duration
 	logger     *slog.Logger
 }
 
-var _ Cache = (*RedisCache)(nil)
+var _ cache.Cache = (*Cache)(nil)
 
-func NewRedis(client redis.UniversalClient, expiration time.Duration, opts ...RedisOption) *RedisCache {
-	c := &RedisCache{
+// New 创建基于 Redis 的短期缓存实现。
+func New(client goredis.UniversalClient, expiration time.Duration, opts ...Option) *Cache {
+	c := &Cache{
 		client:     client,
 		expiration: expiration,
 		timeout:    defaultRedisTimeout,
@@ -65,14 +67,14 @@ func NewRedis(client redis.UniversalClient, expiration time.Duration, opts ...Re
 	return c
 }
 
-func (c *RedisCache) fullKey(id string) string {
+func (c *Cache) fullKey(id string) string {
 	if c.prefix == "" {
 		return id
 	}
 	return c.prefix + id
 }
 
-func (c *RedisCache) opContext() (context.Context, context.CancelFunc) {
+func (c *Cache) opContext() (context.Context, context.CancelFunc) {
 	timeout := c.timeout
 	if timeout <= 0 {
 		timeout = defaultRedisTimeout
@@ -80,8 +82,8 @@ func (c *RedisCache) opContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), timeout)
 }
 
-func (c *RedisCache) logError(op, key string, err error) {
-	if err == nil || errors.Is(err, redis.Nil) {
+func (c *Cache) logError(op, key string, err error) {
+	if err == nil || errors.Is(err, goredis.Nil) {
 		return
 	}
 	if c.logger != nil {
@@ -89,7 +91,7 @@ func (c *RedisCache) logError(op, key string, err error) {
 	}
 }
 
-func (c *RedisCache) Set(id, value string) error {
+func (c *Cache) Set(id, value string) error {
 	if c == nil || c.client == nil {
 		return errRedisClientNil
 	}
@@ -101,7 +103,7 @@ func (c *RedisCache) Set(id, value string) error {
 	return err
 }
 
-func (c *RedisCache) getString(id string, clear bool) (string, error) {
+func (c *Cache) getString(id string, clear bool) (string, error) {
 	ctx, cancel := c.opContext()
 	defer cancel()
 	key := c.fullKey(id)
@@ -117,7 +119,7 @@ func (c *RedisCache) getString(id string, clear bool) (string, error) {
 	return val, err
 }
 
-func (c *RedisCache) Get(id string, clear bool) string {
+func (c *Cache) Get(id string, clear bool) string {
 	if c == nil || c.client == nil {
 		return ""
 	}
@@ -128,7 +130,7 @@ func (c *RedisCache) Get(id string, clear bool) string {
 	return value
 }
 
-func (c *RedisCache) Incr(id string) error {
+func (c *Cache) Incr(id string) error {
 	if c == nil || c.client == nil {
 		return errRedisClientNil
 	}
@@ -140,7 +142,7 @@ func (c *RedisCache) Incr(id string) error {
 	return err
 }
 
-func (c *RedisCache) Verify(id, answer string, clear bool) bool {
+func (c *Cache) Verify(id, answer string, clear bool) bool {
 	if c == nil || c.client == nil {
 		return false
 	}
@@ -148,7 +150,7 @@ func (c *RedisCache) Verify(id, answer string, clear bool) bool {
 	return err == nil && value == answer
 }
 
-func (c *RedisCache) expirationMilliseconds() int64 {
+func (c *Cache) expirationMilliseconds() int64 {
 	if c.expiration <= 0 {
 		return 0
 	}
@@ -158,7 +160,7 @@ func (c *RedisCache) expirationMilliseconds() int64 {
 	return c.expiration.Milliseconds()
 }
 
-var redisCacheGetDel = redis.NewScript(`
+var redisCacheGetDel = goredis.NewScript(`
 local value = redis.call('GET', KEYS[1])
 if value then
   redis.call('DEL', KEYS[1])
@@ -166,7 +168,7 @@ end
 return value
 `)
 
-var redisCacheIncr = redis.NewScript(`
+var redisCacheIncr = goredis.NewScript(`
 local result = redis.pcall('INCR', KEYS[1])
 if type(result) == 'table' and result.err then
   result = 1
